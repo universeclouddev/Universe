@@ -70,7 +70,7 @@ class TemplateSyncService @Inject constructor(
             )
             val payload = Serializers.GSON.toJson(task)
             executorService.submitToMember(
-                UniverseCallableTask(payload),
+                UniverseCallableTask.signed(payload),
                 targetMember
             )
             log(

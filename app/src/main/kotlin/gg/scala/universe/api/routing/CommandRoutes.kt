@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 fun Application.configureCommandRoutes(commandProvider: CommandProvider) {
     routing {
-        authenticate("protected") {
+        authenticate("admin") {
             route("/api/commands/execute") {
                 post {
                     val request = call.receive<ExecuteCommandRequest>()

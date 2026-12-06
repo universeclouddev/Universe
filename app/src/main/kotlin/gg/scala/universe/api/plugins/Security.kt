@@ -51,31 +51,56 @@ class ApiKeyCache @Inject constructor(private val database: DatabaseProvider) {
     }
 }
 
+/**
+ * Resolves [token] to an [ApiKey] and checks it against [minimum].
+ *
+ * When [minimum] is `null` any valid key is accepted (the "public" provider).
+ */
+private fun authorize(cache: ApiKeyCache, token: String, minimum: ApiPermission?): ApiKey? {
+    val apiKey = cache.getByToken(token) ?: return null
+    if (minimum != null && !apiKey.permission.atLeast(minimum)) return null
+    return apiKey
+}
+
 fun Application.configureSecurity(cache: ApiKeyCache) {
     install(Authentication) {
+        // Backward-compatible admin provider: ADMIN/ALL only.
         bearer("protected") {
             realm = "Access to protected endpoints"
             authenticate { tokenCredential ->
-                val token = tokenCredential.token
-                val apiKey = cache.getByToken(token)
-                    ?: return@authenticate null
-
-                if (apiKey.permission != ApiPermission.ALL) {
-                    return@authenticate null
-                }
-
-                return@authenticate apiKey
+                authorize(cache, tokenCredential.token, ApiPermission.ADMIN)
             }
         }
 
+        // Admin-level provider for console commands, shutdowns and cluster operations.
+        bearer("admin") {
+            realm = "Access to admin endpoints"
+            authenticate { tokenCredential ->
+                authorize(cache, tokenCredential.token, ApiPermission.ADMIN)
+            }
+        }
+
+        // Write-level provider for instance lifecycle, configurations and templates.
+        bearer("write") {
+            realm = "Access to write endpoints"
+            authenticate { tokenCredential ->
+                authorize(cache, tokenCredential.token, ApiPermission.WRITE)
+            }
+        }
+
+        // Read-level provider for GET/inspection endpoints. PUBLIC keys are rejected.
+        bearer("read") {
+            realm = "Access to read endpoints"
+            authenticate { tokenCredential ->
+                authorize(cache, tokenCredential.token, ApiPermission.READ)
+            }
+        }
+
+        // Any valid key, including PUBLIC.
         bearer("public") {
             realm = "Access to public endpoints"
             authenticate { tokenCredential ->
-                val token = tokenCredential.token
-                val apiKey = cache.getByToken(token)
-                    ?: return@authenticate null
-
-                return@authenticate apiKey
+                authorize(cache, tokenCredential.token, null)
             }
         }
     }

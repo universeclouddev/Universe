@@ -17,8 +17,9 @@ private val CONFIGURATION_NAME_REGEX = Regex("^[A-Za-z0-9._-]+$")
 
 fun Application.configureConfigurationRoutes(clusterStateService: ClusterStateService) {
     routing {
-        authenticate("protected") {
-            route("/api/configurations") {
+        route("/api/configurations") {
+            // Read-only configuration endpoints
+            authenticate("read") {
                 get {
                     val configs = clusterStateService.configurations.values
                     call.respond(HttpStatusCode.OK, configs)
@@ -33,7 +34,10 @@ fun Application.configureConfigurationRoutes(clusterStateService: ClusterStateSe
 
                     call.respond(HttpStatusCode.OK, config)
                 }
+            }
 
+            // Mutating configuration endpoints
+            authenticate("write") {
                 put("/{name}") {
                     val name = call.parameters["name"]
                         ?: return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing configuration name"))

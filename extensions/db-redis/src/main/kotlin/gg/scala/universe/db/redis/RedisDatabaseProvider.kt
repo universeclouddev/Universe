@@ -68,7 +68,7 @@ class RedisDatabaseProvider(
         return ApiKey(
             keyId = map["key_id"] ?: return null,
             token = map["token"] ?: return null,
-            permission = ApiPermission.valueOf(map["permission"] ?: return null)
+            permission = ApiPermission.fromStorage(map["permission"] ?: return null)
         )
     }
 

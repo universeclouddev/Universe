@@ -7,6 +7,23 @@ data class UniverseMainConfiguration(
     val nodeId: String = "node-1",
     val clusterName: String = "universe-cluster",
 
+    /**
+     * Shared HMAC secret used to sign and verify Hazelcast task payloads.
+     *
+     * Must be identical on every node. When blank, task authentication is
+     * disabled and only allowed on loopback binds or when
+     * [allowInsecureCluster] is explicitly enabled.
+     */
+    val clusterSecret: String = "",
+    /**
+     * Explicit opt-out of cluster task authentication.
+     *
+     * Only set this to `true` when the Hazelcast port is otherwise protected
+     * (for example an isolated Docker network). Any host that can reach the
+     * port can then submit arbitrary tasks to this node.
+     */
+    val allowInsecureCluster: Boolean = false,
+
     val isMasterNode: Boolean = true,
     val masterAddress: String = "127.0.0.1",
     val masterPort: Int = 6000,

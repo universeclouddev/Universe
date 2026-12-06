@@ -31,9 +31,10 @@ fun Application.configureTemplateRoutes(
     templateStorageRegistry: TemplateStorageRegistry
 ) {
     routing {
-        authenticate("protected") {
-            route("/api/templates") {
-                // ─── List all templates ───
+        route("/api/templates") {
+            // ─── Read-only template endpoints ───
+            authenticate("read") {
+                // List all templates
                 get {
                     val templates = templateManager.listAllTemplates()
                     call.respond(HttpStatusCode.OK, templates.map { template ->
@@ -45,7 +46,7 @@ fun Application.configureTemplateRoutes(
                     })
                 }
 
-                // ─── Get template metadata ───
+                // Get template metadata
                 get("/{group}/{name}") {
                     val group = call.parameters["group"]
                         ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
@@ -64,7 +65,7 @@ fun Application.configureTemplateRoutes(
                     ))
                 }
 
-                // ─── List all files in a template ───
+                // List all files in a template
                 get("/{group}/{name}/files") {
                     val group = call.parameters["group"]
                         ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
@@ -79,7 +80,7 @@ fun Application.configureTemplateRoutes(
                     ))
                 }
 
-                // ─── Get file contents ───
+                // Get file contents
                 get("/{group}/{name}/files/{path...}") {
                     val group = call.parameters["group"]
                         ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
@@ -94,72 +95,7 @@ fun Application.configureTemplateRoutes(
                     call.respondText(content, ContentType.Text.Plain)
                 }
 
-                // ─── Edit file contents (local templates only) ───
-                patch("/{group}/{name}/files/{path...}") {
-                    val group = call.parameters["group"]
-                        ?: return@patch call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
-                    val name = call.parameters["name"]
-                        ?: return@patch call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing name"))
-                    val relativePath = call.parameters.getAll("path")?.joinToString("/")
-                        ?: return@patch call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing file path"))
-
-                    val content = call.receiveText()
-                    val success = templateManager.writeTemplateFile(group, name, relativePath, content)
-
-                    if (success) {
-                        call.respond(HttpStatusCode.OK, mapOf(
-                            "message" to "File updated",
-                            "path" to relativePath
-                        ))
-                    } else {
-                        call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Failed to write file"))
-                    }
-                }
-
-                // ─── Create new file ───
-                post("/{group}/{name}/files/{path...}") {
-                    val group = call.parameters["group"]
-                        ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
-                    val name = call.parameters["name"]
-                        ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing name"))
-                    val relativePath = call.parameters.getAll("path")?.joinToString("/")
-                        ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing file path"))
-
-                    val content = call.receive<ByteArray>()
-                    val success = templateManager.createTemplateFile(group, name, relativePath, content)
-
-                    if (success) {
-                        call.respond(HttpStatusCode.Created, mapOf(
-                            "message" to "File created",
-                            "path" to relativePath
-                        ))
-                    } else {
-                        call.respond(HttpStatusCode.Conflict, mapOf("error" to "File already exists or failed to create"))
-                    }
-                }
-
-                // ─── Delete file ───
-                delete("/{group}/{name}/files/{path...}") {
-                    val group = call.parameters["group"]
-                        ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
-                    val name = call.parameters["name"]
-                        ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing name"))
-                    val relativePath = call.parameters.getAll("path")?.joinToString("/")
-                        ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing file path"))
-
-                    val success = templateManager.deleteTemplateFile(group, name, relativePath)
-
-                    if (success) {
-                        call.respond(HttpStatusCode.OK, mapOf(
-                            "message" to "File deleted",
-                            "path" to relativePath
-                        ))
-                    } else {
-                        call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Failed to delete file"))
-                    }
-                }
-
-                // ─── Export template as zip ───
+                // Export template as zip (download, no state change)
                 post("/{group}/{name}/export") {
                     val group = call.parameters["group"]
                         ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
@@ -182,8 +118,76 @@ fun Application.configureTemplateRoutes(
                         status = HttpStatusCode.OK
                     )
                 }
+            }
 
-                // ─── Import template from zip ───
+            // ─── Mutating template endpoints ───
+            authenticate("write") {
+                // Edit file contents (local templates only)
+                patch("/{group}/{name}/files/{path...}") {
+                    val group = call.parameters["group"]
+                        ?: return@patch call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
+                    val name = call.parameters["name"]
+                        ?: return@patch call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing name"))
+                    val relativePath = call.parameters.getAll("path")?.joinToString("/")
+                        ?: return@patch call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing file path"))
+
+                    val content = call.receiveText()
+                    val success = templateManager.writeTemplateFile(group, name, relativePath, content)
+
+                    if (success) {
+                        call.respond(HttpStatusCode.OK, mapOf(
+                            "message" to "File updated",
+                            "path" to relativePath
+                        ))
+                    } else {
+                        call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Failed to write file"))
+                    }
+                }
+
+                // Create new file
+                post("/{group}/{name}/files/{path...}") {
+                    val group = call.parameters["group"]
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
+                    val name = call.parameters["name"]
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing name"))
+                    val relativePath = call.parameters.getAll("path")?.joinToString("/")
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing file path"))
+
+                    val content = call.receive<ByteArray>()
+                    val success = templateManager.createTemplateFile(group, name, relativePath, content)
+
+                    if (success) {
+                        call.respond(HttpStatusCode.Created, mapOf(
+                            "message" to "File created",
+                            "path" to relativePath
+                        ))
+                    } else {
+                        call.respond(HttpStatusCode.Conflict, mapOf("error" to "File already exists or failed to create"))
+                    }
+                }
+
+                // Delete file
+                delete("/{group}/{name}/files/{path...}") {
+                    val group = call.parameters["group"]
+                        ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
+                    val name = call.parameters["name"]
+                        ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing name"))
+                    val relativePath = call.parameters.getAll("path")?.joinToString("/")
+                        ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing file path"))
+
+                    val success = templateManager.deleteTemplateFile(group, name, relativePath)
+
+                    if (success) {
+                        call.respond(HttpStatusCode.OK, mapOf(
+                            "message" to "File deleted",
+                            "path" to relativePath
+                        ))
+                    } else {
+                        call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Failed to delete file"))
+                    }
+                }
+
+                // Import template from zip
                 post("/{group}/{name}/import") {
                     val group = call.parameters["group"]
                         ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
@@ -204,7 +208,7 @@ fun Application.configureTemplateRoutes(
                     }
                 }
 
-                // ─── Sync template from storage provider ───
+                // Sync template from storage provider
                 post("/{group}/{name}/sync") {
                     val group = call.parameters["group"]
                         ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing group"))
@@ -235,7 +239,7 @@ fun Application.configureTemplateRoutes(
                     }
                 }
 
-                // ─── Legacy sync endpoint (syncs all matching templates) ───
+                // Legacy sync endpoint (syncs all matching templates)
                 post("/sync") {
                     val request = call.receive<TemplateSyncRequest>()
                     templateSyncService.syncTemplates(request.pattern)

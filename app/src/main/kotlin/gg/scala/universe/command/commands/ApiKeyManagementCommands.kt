@@ -41,25 +41,27 @@ class ApiKeyManagementCommands @Inject constructor(
         source.sendMessage("${Ansi.CYAN}API Keys (${keys.size}):${Ansi.RESET}")
         keys.forEach { key ->
             val maskedToken = maskToken(key.token)
-            val permColor = if (key.permission == ApiPermission.ALL) Ansi.GREEN else Ansi.YELLOW
+            val permColor = when (key.permission) {
+                ApiPermission.ALL, ApiPermission.ADMIN -> Ansi.GREEN
+                ApiPermission.WRITE -> Ansi.YELLOW
+                ApiPermission.READ -> Ansi.CYAN
+                ApiPermission.PUBLIC -> GRAY
+            }
             source.sendMessage("  ${GRAY}- ${Ansi.WHITE}${key.keyId}${GRAY} | ${permColor}${key.permission}${GRAY} | ${Ansi.WHITE}$maskedToken${Ansi.RESET}")
         }
     }
 
     @Command("key create <keyId> <permission>")
-    @CommandDescription("Create a new API key with the specified permission level (ALL or PUBLIC)")
+    @CommandDescription("Create a new API key with the specified permission level (PUBLIC, READ, WRITE, ADMIN or ALL)")
     fun createKey(
         source: CommandSource,
         @Argument("keyId") keyId: String,
         @Argument("permission") permissionStr: String
     ) {
-        val permission = when (permissionStr.uppercase()) {
-            "ALL" -> ApiPermission.ALL
-            "PUBLIC" -> ApiPermission.PUBLIC
-            else -> {
-                source.sendMessage("${Ansi.RED}✗${Ansi.RESET} Invalid permission: $permissionStr. Must be ALL or PUBLIC.")
-                return
-            }
+        val permission = ApiPermission.fromStorage(permissionStr)
+        if (permission == ApiPermission.PUBLIC && !permissionStr.equals("PUBLIC", ignoreCase = true)) {
+            source.sendMessage("${Ansi.RED}✗${Ansi.RESET} Invalid permission: $permissionStr. Must be PUBLIC, READ, WRITE, ADMIN or ALL.")
+            return
         }
 
         val existing = database.getApiKeyById(keyId)

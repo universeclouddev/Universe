@@ -39,7 +39,7 @@ fun Application.configureNodeRoutes(
                 ))
             }
 
-            authenticate("protected") {
+            authenticate("read") {
                 get("/node") {
                     val runtime = Runtime.getRuntime()
                     val osBean = ManagementFactory.getOperatingSystemMXBean()
@@ -65,9 +65,12 @@ fun Application.configureNodeRoutes(
                 }
 
                 get("/node/config") {
-                    call.respond(HttpStatusCode.OK, config)
+                    // Never expose the cluster HMAC secret through the API
+                    call.respond(HttpStatusCode.OK, config.copy(clusterSecret = ""))
                 }
+            }
 
+            authenticate("admin") {
                 post("/node/reload") {
                     // TODO: Trigger configuration reload
                     call.respond(HttpStatusCode.NotImplemented, mapOf("error" to "Configuration reload is not yet implemented"))
