@@ -50,6 +50,11 @@ class TailscaleClient(private val config: TailscaleConfig) {
                 .redirectErrorStream(true)
                 .start()
 
+            // Drain the output while waiting, otherwise a full pipe buffer blocks the process forever.
+            val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+                process.inputStream.bufferedReader().readText()
+            }
+
             val finished = process.waitFor(config.timeoutMs, TimeUnit.MILLISECONDS)
             if (!finished) {
                 process.destroyForcibly()
@@ -57,13 +62,13 @@ class TailscaleClient(private val config: TailscaleConfig) {
                 return null
             }
 
+            val json = outputFuture.get(5, TimeUnit.SECONDS)
+
             if (process.exitValue() != 0) {
-                val error = process.inputStream.bufferedReader().readText()
-                log("Tailscale status exited with code ${process.exitValue()}: $error", LogLevel.WARNING)
+                log("Tailscale status exited with code ${process.exitValue()}: $json", LogLevel.WARNING)
                 return null
             }
 
-            val json = process.inputStream.bufferedReader().readText()
             Serializers.GSON.fromJson(json, TailscaleStatus::class.java)
         } catch (e: Exception) {
             if (config.warnIfUnavailable) {

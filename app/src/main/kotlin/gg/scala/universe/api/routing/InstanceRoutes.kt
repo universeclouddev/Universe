@@ -85,9 +85,8 @@ fun Application.configureInstanceRoutes(
                     val instance = clusterStateService.getInstance(id)
                         ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Instance not found"))
 
-                    val lines = call.request.queryParameters["lines"]?.toIntOrNull() ?: 100
+                    val lines = call.request.queryParameters["lines"]?.toIntOrNull()?.coerceIn(1, 5000) ?: 100
                     val runtimeProvider = runtimeRegistry.get(instance.runtime)
-                        ?: runtimeRegistry.getAll().values.firstOrNull()
 
                     if (runtimeProvider == null) {
                         return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Runtime provider not available"))
@@ -120,7 +119,6 @@ fun Application.configureInstanceRoutes(
                     }
 
                     val runtimeProvider = runtimeRegistry.get(instance.runtime)
-                        ?: runtimeRegistry.getAll().values.firstOrNull()
 
                     if (runtimeProvider == null) {
                         outgoing.send(Frame.Text("Runtime provider not available"))
@@ -129,17 +127,15 @@ fun Application.configureInstanceRoutes(
                     }
 
                     // Poll for new log lines every 500ms
-                    var lastLineCount = 0
+                    // getLogs returns a sliding tail, so new lines are found by overlap, not by count
+                    var previous = emptyList<String>()
                     try {
                         while (true) {
                             val logLines = runtimeProvider.getLogs(id, 1000)
-                            if (logLines.size > lastLineCount) {
-                                val newLines = logLines.drop(lastLineCount)
-                                newLines.forEach { line ->
-                                    outgoing.send(Frame.Text(line))
-                                }
-                                lastLineCount = logLines.size
+                            logLines.drop(tailOverlap(previous, logLines)).forEach { line ->
+                                outgoing.send(Frame.Text(line))
                             }
+                            previous = logLines
                             delay(500)
                         }
                     } catch (_: Exception) {
@@ -252,3 +248,13 @@ fun Application.configureInstanceRoutes(
 data class CreateInstanceRequest(val configurationName: String)
 data class UpdateStateRequest(val state: String, val lastHeartbeat: Long? = null)
 data class ExecuteOnInstanceRequest(val command: String)
+
+// Function: Length of the longest suffix of previous that is also a prefix of current
+private fun tailOverlap(previous: List<String>, current: List<String>): Int {
+    for (size in minOf(previous.size, current.size) downTo 1) {
+        if (previous.subList(previous.size - size, previous.size) == current.subList(0, size)) {
+            return size
+        }
+    }
+    return 0
+}

@@ -58,25 +58,25 @@ class PortAllocator @Inject constructor(
         }
 
         for (port in candidates) {
-            // 1. Check local in-memory allocations
-            if (allocatedPorts.contains(port)) {
-                log("Port $port skipped — already allocated locally", LogLevel.DEBUG)
-                continue
-            }
-
-            // 2. Check cluster-wide active instances (all configurations)
+            // 1. Check cluster-wide active instances (all configurations)
             if (port in clusterUsedPorts) {
                 log("Port $port skipped — in use by another instance in the cluster", LogLevel.DEBUG)
                 continue
             }
 
+            // 2. Check local in-memory allocations (atomic reservation, so concurrent callers never share a port)
+            if (!allocatedPorts.add(port)) {
+                log("Port $port skipped — already allocated locally", LogLevel.DEBUG)
+                continue
+            }
+
             // 3. OS-level availability check
             if (!isPortAvailable(port)) {
+                allocatedPorts.remove(port)
                 log("Port $port skipped — bound by another process on this machine", LogLevel.DEBUG)
                 continue
             }
 
-            allocatedPorts.add(port)
             log("Allocated port $port (range ${range.min}-${range.max})")
             return port
         }

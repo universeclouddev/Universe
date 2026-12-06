@@ -71,8 +71,8 @@ class LegacyUniverseAPIImpl(
 
         override fun stopInstance(instanceId: String): CompletableFuture<Void> {
             return CompletableFuture.runAsync {
-                val url = "$masterUrl/api/instances/$instanceId/stop"
-                val response = sendRequest(url, "POST", "")
+                val url = "$masterUrl/api/instances/$instanceId"
+                val response = sendRequest(url, "DELETE", null)
                 if (response == null || response.first !in 200..299) {
                     throw RuntimeException("Failed to stop instance: ${response?.first}")
                 }
@@ -81,7 +81,7 @@ class LegacyUniverseAPIImpl(
 
         override fun executeCommand(instanceId: String, command: String): CompletableFuture<Void> {
             return CompletableFuture.runAsync {
-                val url = "$masterUrl/api/instances/$instanceId/command"
+                val url = "$masterUrl/api/instances/$instanceId/execute"
                 val body = gson.toJson(mapOf("command" to command))
                 val response = sendRequest(url, "POST", body)
                 if (response == null || response.first !in 200..299) {

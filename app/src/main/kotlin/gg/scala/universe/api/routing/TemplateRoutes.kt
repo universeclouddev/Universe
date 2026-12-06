@@ -40,7 +40,7 @@ fun Application.configureTemplateRoutes(
                         mapOf(
                             "group" to template.group,
                             "name" to template.name,
-                            "path" to templateManager.getTemplatePath(template.group, template.name).toString()
+                            "path" to "./templates/${template.group}/${template.name}"
                         )
                     })
                 }
@@ -217,6 +217,9 @@ fun Application.configureTemplateRoutes(
                     if (provider == null) {
                         return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Storage provider '${request.storage}' not found"))
                     }
+
+                    // Throws IllegalArgumentException (-> 400) when group/name would escape ./templates
+                    templateManager.getTemplatePath(group, name)
 
                     val success = provider.syncTemplate(group, name)
 

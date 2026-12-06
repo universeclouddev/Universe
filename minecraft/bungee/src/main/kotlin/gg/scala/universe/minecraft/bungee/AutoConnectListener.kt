@@ -47,11 +47,11 @@ class AutoConnectListener(
             return
         }
 
-        val serverInfo = proxy.servers[selected.configurationName]
+        val serverInfo = proxy.servers[selected.id]
         if (serverInfo == null) {
             player.sendMessage(
                 TextComponent(
-                    "§e[Universe] §7Server '$selected.configurationName' is not registered."
+                    "§e[Universe] §7Server '${selected.configurationName}' is not registered."
                 )
             )
             return
@@ -59,7 +59,7 @@ class AutoConnectListener(
 
         player.sendMessage(
             TextComponent(
-                "§e[Universe] §7Connecting you to $selected.configurationName..."
+                "§e[Universe] §7Connecting you to ${selected.configurationName}..."
             )
         )
         player.connect(serverInfo)

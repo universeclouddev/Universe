@@ -13,6 +13,8 @@ import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 
+private val CONFIGURATION_NAME_REGEX = Regex("^[A-Za-z0-9._-]+$")
+
 fun Application.configureConfigurationRoutes(clusterStateService: ClusterStateService) {
     routing {
         authenticate("protected") {
@@ -35,6 +37,10 @@ fun Application.configureConfigurationRoutes(clusterStateService: ClusterStateSe
                 put("/{name}") {
                     val name = call.parameters["name"]
                         ?: return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing configuration name"))
+
+                    if (!CONFIGURATION_NAME_REGEX.matches(name) || name == "." || name == "..") {
+                        return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Invalid configuration name"))
+                    }
 
                     val config = call.receive<gg.scala.universe.schema.Configuration>()
                     clusterStateService.putConfiguration(config.copy(name = name))

@@ -60,13 +60,8 @@ object ConfigurationLoader {
         }
 
         if (loadedCount == 0) {
-            log("No valid configuration files loaded, creating default configuration...", LogLevel.WARNING)
-            val defaultConfig = createDefaultConfiguration()
-            val defaultPath = dir.resolve("lobby.json")
-            val prettyGson = gson.newBuilder().setPrettyPrinting().create()
-            defaultPath.writeText(prettyGson.toJson(defaultConfig))
-            clusterStateService.putConfiguration(defaultConfig)
-            log("Created and loaded default configuration '${defaultConfig.name}' from $defaultPath")
+            // Never overwrite existing files (e.g. a lobby.json with a syntax error).
+            log("No valid configuration files loaded from $CONFIGURATION_DIR, fix the files and restart", LogLevel.ERROR)
         }
     }
 

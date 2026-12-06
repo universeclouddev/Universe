@@ -36,6 +36,32 @@ class TemplateManager @Inject constructor(
 
     private val templatesDir = Path.of("./templates")
 
+    companion object {
+        /**
+         * Resolves [parts] one by one below [base] and guarantees the result stays inside [base].
+         *
+         * @throws IllegalArgumentException if a part is blank, absolute, contains a backslash,
+         * a NUL character or a "." / ".." segment, or if the result escapes [base].
+         */
+        fun resolveInside(base: Path, vararg parts: String): Path {
+            val root = base.toAbsolutePath().normalize()
+            var current = root
+            for (part in parts) {
+                require(part.isNotBlank()) { "Path segment must not be blank" }
+                require(!part.startsWith("/") && !part.contains('\\') && !part.contains('\u0000')) {
+                    "Invalid path segment: $part"
+                }
+                require(part.split('/').none { it == ".." || it == "." }) {
+                    "Invalid path segment: $part"
+                }
+                require(!Path.of(part).isAbsolute) { "Invalid path segment: $part" }
+                current = current.resolve(part).normalize()
+                require(current.startsWith(root) && current != root) { "Path escapes base directory: $part" }
+            }
+            return current
+        }
+    }
+
     init {
         if (!Files.exists(templatesDir)) {
             templatesDir.createDirectories()
@@ -80,6 +106,8 @@ class TemplateManager @Inject constructor(
                 // to avoid polluting ./templates/ and to allow local+remote templates
                 // with the same group/name to coexist.
                 val provider = storageRegistry.get(template.storage)
+                // group/name become a storage key and a local path: same containment rule as local templates
+                resolveInside(templatesDir, template.group, template.name)
                 if (provider != null) {
                     val success = provider.extractTemplate(
                         template.group,
@@ -97,7 +125,7 @@ class TemplateManager @Inject constructor(
                 }
             } else {
                 // Local templates are copied from ./templates/<group>/<name>/
-                val sourceDir = templatesDir.resolve(template.group).resolve(template.name)
+                val sourceDir = resolveInside(templatesDir, template.group, template.name)
                 if (!sourceDir.exists() || !sourceDir.isDirectory()) {
                     log("Template directory not found: $sourceDir", LogLevel.WARNING)
                     return@forEach
@@ -124,7 +152,7 @@ class TemplateManager @Inject constructor(
         // allInGroups: include every template found in those group directories
         config.allInGroups.forEach { group ->
             // Discover from local filesystem
-            val groupDir = templatesDir.resolve(group)
+            val groupDir = resolveInside(templatesDir, group)
             if (groupDir.exists() && groupDir.isDirectory()) {
                 Files.list(groupDir).use { stream ->
                     stream.filter { it.isDirectory() }
@@ -157,7 +185,7 @@ class TemplateManager @Inject constructor(
         config.oneInGroups.forEach { group ->
             val candidates = mutableListOf<Template>()
             // Local templates
-            val groupDir = templatesDir.resolve(group)
+            val groupDir = resolveInside(templatesDir, group)
             if (groupDir.exists() && groupDir.isDirectory()) {
                 Files.list(groupDir).use { stream ->
                     stream.filter { it.isDirectory() }
@@ -229,7 +257,12 @@ class TemplateManager @Inject constructor(
         val variables = buildVariableMap(configuration, instanceId, allocatedPort)
 
         configuration.fileModifications.forEach { relativePath ->
-            val file = targetDir.resolve(relativePath)
+            val file = try {
+                resolveInside(targetDir, relativePath)
+            } catch (e: IllegalArgumentException) {
+                log("Invalid fileModifications entry '$relativePath': ${e.message}", LogLevel.WARNING)
+                return@forEach
+            }
             if (!file.exists()) {
                 log("File for modification not found: $file", LogLevel.WARNING)
                 return@forEach
@@ -296,7 +329,7 @@ class TemplateManager @Inject constructor(
      * Returns the filesystem path for a template.
      */
     fun getTemplatePath(group: String, name: String): Path {
-        return templatesDir.resolve(group).resolve(name)
+        return resolveInside(templatesDir, group, name)
     }
 
     /**
@@ -323,7 +356,7 @@ class TemplateManager @Inject constructor(
      * @return File contents as a string, or null if the file doesn't exist.
      */
     fun readTemplateFile(group: String, name: String, relativePath: String): String? {
-        val file = getTemplatePath(group, name).resolve(relativePath)
+        val file = resolveInside(templatesDir, group, name, relativePath)
         return if (file.exists() && !file.isDirectory()) file.readText() else null
     }
 
@@ -334,8 +367,8 @@ class TemplateManager @Inject constructor(
      * @return true if the write succeeded.
      */
     fun writeTemplateFile(group: String, name: String, relativePath: String, content: String): Boolean {
+        val file = resolveInside(templatesDir, group, name, relativePath)
         return try {
-            val file = getTemplatePath(group, name).resolve(relativePath)
             file.parent?.createDirectories()
             file.writeText(content)
             true
@@ -351,8 +384,8 @@ class TemplateManager @Inject constructor(
      * @return true if the file was created.
      */
     fun createTemplateFile(group: String, name: String, relativePath: String, content: ByteArray): Boolean {
+        val file = resolveInside(templatesDir, group, name, relativePath)
         return try {
-            val file = getTemplatePath(group, name).resolve(relativePath)
             if (file.exists()) return false
             file.parent?.createDirectories()
             java.nio.file.Files.write(file, content)
@@ -368,8 +401,8 @@ class TemplateManager @Inject constructor(
      * @return true if the file was deleted (or didn't exist).
      */
     fun deleteTemplateFile(group: String, name: String, relativePath: String): Boolean {
+        val file = resolveInside(templatesDir, group, name, relativePath)
         return try {
-            val file = getTemplatePath(group, name).resolve(relativePath)
             if (file.exists() && !file.isDirectory()) {
                 Files.delete(file)
             }
@@ -409,8 +442,8 @@ class TemplateManager @Inject constructor(
      * @return true if the import succeeded.
      */
     fun importTemplate(group: String, name: String, zipBytes: ByteArray): Boolean {
+        val dir = getTemplatePath(group, name)
         return try {
-            val dir = getTemplatePath(group, name)
             dir.createDirectories()
 
             java.io.ByteArrayInputStream(zipBytes).use { bais ->
@@ -422,12 +455,12 @@ class TemplateManager @Inject constructor(
                             continue
                         }
                         // Security: prevent path traversal
-                        val entryName = entry.name.replace("\\", "/")
-                        if (entryName.contains("..") || entryName.startsWith("/")) {
+                        val outFile = try {
+                            resolveInside(dir, entry.name.replace("\\", "/"))
+                        } catch (_: IllegalArgumentException) {
                             entry = zis.nextEntry
                             continue
                         }
-                        val outFile = dir.resolve(entryName)
                         outFile.parent?.createDirectories()
                         java.nio.file.Files.copy(zis, outFile, StandardCopyOption.REPLACE_EXISTING)
                         entry = zis.nextEntry

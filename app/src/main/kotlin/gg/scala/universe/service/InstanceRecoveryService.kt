@@ -118,7 +118,6 @@ class InstanceRecoveryService @Inject constructor(
         // don't cause us to check the wrong runtime provider.
         val runtimeKey = instance.runtime
         val provider = runtimeRegistry.get(runtimeKey)
-            ?: runtimeRegistry.getAll().values.firstOrNull()
 
         if (provider == null) {
             log("No runtime provider for recovered instance ${instance.id}, marking OFFLINE", LogLevel.WARNING)
@@ -133,17 +132,21 @@ class InstanceRecoveryService @Inject constructor(
         }
 
         // Instance is running — register it
+        val localNodeId = hazelcastInstance.cluster.localMember.uuid.toString()
         val updated = instance.copy(
+            wrapperNodeId = localNodeId,
             state = InstanceState.ONLINE,
             lastHeartbeat = System.currentTimeMillis()
         )
         clusterStateService.putInstance(updated)
 
         // Re-allocate port to mark it as used
-        portAllocator.reserve(instance.allocatedPort)
+        if (instance.allocatedPort > 0) {
+            portAllocator.reserve(instance.allocatedPort)
+        }
 
         // Track node resources
-        clusterStateService.addNodeResources(instance.wrapperNodeId, instance.allocatedRamMB, instance.allocatedCpu)
+        clusterStateService.addNodeResources(localNodeId, instance.allocatedRamMB, instance.allocatedCpu)
 
         log("Recovered instance ${instance.id} (config=${instance.configurationName}, port=${instance.allocatedPort})", LogLevel.SUCCESS)
         return true
@@ -151,7 +154,6 @@ class InstanceRecoveryService @Inject constructor(
 
     private fun cleanupDeadInstance(instance: InstanceInfo, config: gg.scala.universe.schema.Configuration?) {
         portAllocator.release(instance.allocatedPort)
-        clusterStateService.removeNodeResources(instance.wrapperNodeId, instance.allocatedRamMB, instance.allocatedCpu)
 
         if (config?.static != true) {
             val workingDir = Paths.get("./running/${instance.id}").toAbsolutePath().normalize()

@@ -11,6 +11,9 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 fun Application.configureCommandRoutes(commandProvider: CommandProvider) {
     routing {
@@ -20,14 +23,35 @@ fun Application.configureCommandRoutes(commandProvider: CommandProvider) {
                     val request = call.receive<ExecuteCommandRequest>()
                     val command = request.command
 
-                    val output = mutableListOf<String>()
+                    val output = java.util.Collections.synchronizedList(mutableListOf<String>())
                     val capturingSource = CapturingCommandSource(output)
 
-                    commandProvider.execute(capturingSource, command)
+                    val future = commandProvider.execute(capturingSource, command)
+                    val completed = try {
+                        withTimeoutOrNull(30_000L) {
+                            future.await()
+                            true
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val cause = e.cause ?: e
+                        return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            mapOf("error" to (cause.message ?: cause.javaClass.simpleName))
+                        )
+                    }
+
+                    if (completed == null) {
+                        return@post call.respond(
+                            HttpStatusCode.GatewayTimeout,
+                            mapOf("error" to "Command did not finish within 30 seconds")
+                        )
+                    }
 
                     call.respond(HttpStatusCode.OK, mapOf(
                         "command" to command,
-                        "output" to output
+                        "output" to output.toList()
                     ))
                 }
             }

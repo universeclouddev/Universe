@@ -151,15 +151,16 @@ class ArgoCdExtension : Extension {
     }
 
     private fun buildKustomization(files: List<String>): String {
-        val resources = files.joinToString("\n") { "  - $it" }
-        return """
-        apiVersion: kustomize.config.k8s.io/v1beta1
-        kind: Kustomization
-        resources:
-        $resources
-        commonLabels:
-          app.kubernetes.io/managed-by: argocd
-          universe.scala.gg/managed-by: universe
-        """.trimIndent()
+        // Built line by line: interpolating a multi-line value into a trimIndent() block breaks the YAML
+        val lines = listOf(
+            "apiVersion: kustomize.config.k8s.io/v1beta1",
+            "kind: Kustomization",
+            "resources:"
+        ) + files.map { "  - $it" } + listOf(
+            "commonLabels:",
+            "  app.kubernetes.io/managed-by: argocd",
+            "  universe.scala.gg/managed-by: universe"
+        )
+        return lines.joinToString("\n")
     }
 }

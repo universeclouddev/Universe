@@ -34,7 +34,8 @@ class ScreenRuntimeProvider : RuntimeProvider {
 
         // Build command with resource limit fallback prefix
         val prefix = CgroupResourceEnforcer.buildFallbackPrefix(ramMB, cpu)
-        val shellCommand = "cd ${workingDir.toAbsolutePath()} && $prefix$command"
+        val quotedDir = "'" + workingDir.toAbsolutePath().toString().replace("'", "'\\''") + "'"
+        val shellCommand = "cd $quotedDir || exit 1; $prefix$command"
         val processBuilder = ProcessBuilder("screen", "-dmS", sessionName, "bash", "-c", shellCommand)
             .inheritIO()
 
@@ -83,7 +84,8 @@ class ScreenRuntimeProvider : RuntimeProvider {
                 .start()
             val output = process.inputStream.bufferedReader().readText()
             process.waitFor()
-            output.contains(sessionName)
+            // Match the whole session name, not a prefix of a longer one.
+            Regex("\\." + Regex.escape(sessionName) + "\\s").containsMatchIn(output)
         } catch (_: Exception) {
             false
         }

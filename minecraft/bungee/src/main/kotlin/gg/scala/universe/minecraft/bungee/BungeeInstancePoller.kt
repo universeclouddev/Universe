@@ -77,7 +77,7 @@ class BungeeInstancePoller(
             val desiredServers = mutableSetOf<String>()
 
             for (instance in onlineInstances) {
-                val serverName = instance.configurationName
+                val serverName = instance.id
                 desiredServers.add(serverName)
 
                 if (!currentRegistered.contains(serverName)) {

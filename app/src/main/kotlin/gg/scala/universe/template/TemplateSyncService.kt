@@ -46,7 +46,7 @@ class TemplateSyncService @Inject constructor(
      * @return `true` if the task was dispatched successfully.
      */
     fun syncTemplate(group: String, name: String, targetNodeId: String): Boolean {
-        val sourceDir = templatesDir.resolve(group).resolve(name)
+        val sourceDir = TemplateManager.resolveInside(templatesDir, group, name)
         if (!sourceDir.exists() || !sourceDir.isDirectory()) {
             log("Template directory not found: $sourceDir", LogLevel.WARNING)
             return false
@@ -103,8 +103,8 @@ class TemplateSyncService @Inject constructor(
             return false
         }
 
-        val targetDir = templatesDir.resolve(task.group).resolve(task.name)
         return try {
+            val targetDir = TemplateManager.resolveInside(templatesDir, task.group, task.name)
             unzipDirectory(bytes, targetDir)
             log(
                 "Received and extracted template ${task.group}/${task.name}",
@@ -166,7 +166,7 @@ class TemplateSyncService @Inject constructor(
 
             pattern.endsWith("/*") -> {
                 val group = pattern.removeSuffix("/*")
-                val groupDir = templatesDir.resolve(group)
+                val groupDir = TemplateManager.resolveInside(templatesDir, group)
                 if (groupDir.exists() && groupDir.isDirectory()) {
                     Files.list(groupDir).use { stream ->
                         stream
@@ -180,7 +180,7 @@ class TemplateSyncService @Inject constructor(
                 val parts = pattern.split("/")
                 if (parts.size == 2) {
                     val (group, name) = parts
-                    val templateDir = templatesDir.resolve(group).resolve(name)
+                    val templateDir = TemplateManager.resolveInside(templatesDir, group, name)
                     if (templateDir.exists() && templateDir.isDirectory()) {
                         results.add(group to name)
                     }

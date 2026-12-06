@@ -66,30 +66,15 @@ object CgroupResourceEnforcer {
     }
 
     /**
-     * Builds a shell command prefix that applies ulimit for memory and nice for CPU priority.
+     * Builds a shell command prefix that lowers the CPU priority of the shell via renice.
      * Used as fallback when cgroups are unavailable.
+     *
+     * No memory limit is applied here: `ulimit -v` limits virtual address space, which
+     * breaks JVM based instances. Returns an empty string when no prefix is needed.
      */
     fun buildFallbackPrefix(ramMB: Int, cpu: Int): String {
-        val parts = mutableListOf<String>()
-
-        if (ramMB > 0) {
-            // ulimit -v limits virtual memory in KB
-            parts.add("ulimit -v ${ramMB * 1024}")
-        }
-
-        if (cpu > 0) {
-            // nice value: lower priority for higher CPU usage instances
-            // cpu=100 (default) → nice 0
-            // cpu=200 → nice -5 (higher priority? no, we want to throttle high CPU)
-            // Actually nice doesn't enforce limits, just priority. Higher nice = lower priority.
-            // If cpu > 100, the instance wants MORE cpu, so lower nice (higher priority)?
-            // But the point is to LIMIT it, not prioritize it.
-            // Let's just set a modest nice value to avoid starving other processes.
-            val niceValue = if (cpu > 100) 5 else 0
-            parts.add("nice -n $niceValue")
-        }
-
-        return if (parts.isEmpty()) "" else parts.joinToString(" && ") + " && "
+        // Modest priority drop for instances asking for more than the default CPU share.
+        return if (cpu > 100) "renice -n 5 -p \$\$ >/dev/null 2>&1; " else ""
     }
 
     /**

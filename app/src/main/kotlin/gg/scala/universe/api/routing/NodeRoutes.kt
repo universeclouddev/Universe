@@ -35,8 +35,6 @@ fun Application.configureNodeRoutes(
             get("/ping") {
                 call.respond(HttpStatusCode.OK, mapOf(
                     "status" to "ok",
-                    "nodeId" to config.nodeId,
-                    "clusterName" to config.clusterName,
                     "master" to config.isMasterNode
                 ))
             }
