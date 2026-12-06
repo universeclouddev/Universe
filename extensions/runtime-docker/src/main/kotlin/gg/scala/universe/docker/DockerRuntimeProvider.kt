@@ -148,8 +148,7 @@ class DockerRuntimeProvider(
 
         // Wrap command with FIFO pipe so executeCommand can send stdin to the process.
         // exec 3<> keeps the write end open so cat never sees EOF.
-        val escaped = command.replace("'", "'\\''")
-        val wrapperScript = "rm -f /tmp/universe-cmdpipe 2>/dev/null; mkfifo /tmp/universe-cmdpipe; exec 3<> /tmp/universe-cmdpipe; cat <&3 | $escaped"
+        val wrapperScript = "rm -f /tmp/universe-cmdpipe 2>/dev/null; mkfifo /tmp/universe-cmdpipe; exec 3<> /tmp/universe-cmdpipe; cat <&3 | $command"
 
         val createCmd = dockerClient.createContainerCmd(imageRef)
             .withName(containerName)
@@ -171,25 +170,32 @@ class DockerRuntimeProvider(
 
         val createResponse = createCmd.exec()
 
-        dockerClient.startContainerCmd(createResponse.id).exec()
-        containerIds[instanceId] = createResponse.id
+        try {
+            dockerClient.startContainerCmd(createResponse.id).exec()
+            containerIds[instanceId] = createResponse.id
 
-        // Verify the container is actually running (not immediately exited)
-        Thread.sleep(1500) // brief grace period for container to start
-        val containerInfo = dockerClient.inspectContainerCmd(createResponse.id).exec()
-        if (containerInfo.state.running != true) {
-            val exitCode = containerInfo.state.exitCodeLong?.toInt() ?: -1
-            val logHint = if (config.autoRemove) {
-                "Set autoRemove=false in docker config to inspect the failed container."
-            } else {
-                "Check logs with: docker logs $containerName"
+            // Verify the container is actually running (not immediately exited)
+            Thread.sleep(1500) // brief grace period for container to start
+            val containerInfo = dockerClient.inspectContainerCmd(createResponse.id).exec()
+            if (containerInfo.state.running != true) {
+                val exitCode = containerInfo.state.exitCodeLong?.toInt() ?: -1
+                val lastOutput = getLogs(instanceId, 20).joinToString(" | ").ifBlank { "none" }
+                throw RuntimeException(
+                    "Docker container '$containerName' exited immediately (code $exitCode). " +
+                    "Command: $command. " +
+                    "Common causes: missing jar, wrong working directory, or missing dependencies. " +
+                    "Last output: $lastOutput"
+                )
             }
-            throw RuntimeException(
-                "Docker container '$containerName' exited immediately (code $exitCode). " +
-                "Command: $command. " +
-                "Common causes: missing jar, wrong working directory, or missing dependencies. " +
-                logHint
-            )
+        } catch (e: Exception) {
+            // Do not leak the created container or its handle when start fails.
+            containerIds.remove(instanceId)
+            try {
+                dockerClient.removeContainerCmd(createResponse.id).withForce(true).exec()
+            } catch (_: Exception) {
+                // ignored
+            }
+            throw e
         }
 
         log("Started Docker container '$containerName' (id=${createResponse.id}) for instance $instanceId on port $port", LogLevel.SUCCESS)
@@ -202,6 +208,11 @@ class DockerRuntimeProvider(
         val containerId = containerIds.remove(instanceId) ?: return
         try {
             dockerClient.stopContainerCmd(containerId).withTimeout(config.stopTimeout).exec()
+        } catch (e: Exception) {
+            // e.g. container already exited (304); still remove it below
+            log("Docker stop for instance $instanceId reported: ${e.message}", LogLevel.DEBUG)
+        }
+        try {
             if (!config.autoRemove) {
                 dockerClient.removeContainerCmd(containerId).withForce(true).exec()
             }

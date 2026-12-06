@@ -69,7 +69,6 @@ class NodeShutdownService @Inject constructor(
                 // don't cause us to stop instances with the wrong provider.
                 val runtimeKey = instance.runtime
                 val runtimeProvider = runtimeRegistry.get(runtimeKey)
-                    ?: runtimeRegistry.getAll().values.firstOrNull()
 
                 if (runtimeProvider != null) {
                     try {

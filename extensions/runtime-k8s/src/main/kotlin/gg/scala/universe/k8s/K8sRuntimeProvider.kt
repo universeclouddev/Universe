@@ -270,25 +270,41 @@ class K8sRuntimeProvider(
             .withSpec(podSpec)
 
         val pod = k8s.resource(podBuilder.build()).create()
-        podNames[instanceId] = podName
+        try {
+            podNames[instanceId] = podName
 
-        // Create Service for in-cluster connectivity (DNS / routing)
-        createInstanceService(k8s, config.service, namespace, podName, instanceId, port, labels, pod.metadata.uid)
+            // Create Service for in-cluster connectivity (DNS / routing)
+            createInstanceService(k8s, config.service, namespace, podName, instanceId, port, labels, pod.metadata.uid)
 
-        // Wait for pod to be running
-        val started = waitForPodPhase(k8s, namespace, podName, "Running", config.timeoutSeconds)
-        if (!started) {
-            // Try to fetch pod status for diagnostics
-            val status = k8s.pods().inNamespace(namespace).withName(podName).get()?.status
-            val phase = status?.phase ?: "unknown"
-            val containerStatus = status?.containerStatuses?.firstOrNull()
-            val reason = containerStatus?.state?.waiting?.reason ?: containerStatus?.state?.terminated?.reason ?: "unknown"
-            val message = containerStatus?.state?.waiting?.message ?: containerStatus?.state?.terminated?.message ?: ""
-            throw RuntimeException(
-                "K8s pod '$podName' failed to start within ${config.timeoutSeconds}s. " +
-                "Phase: $phase, Reason: $reason${if (message.isNotBlank()) ", Message: $message" else ""}. " +
-                "Command: $command"
-            )
+            // Wait for pod to be running
+            val started = waitForPodPhase(k8s, namespace, podName, "Running", config.timeoutSeconds)
+            if (!started) {
+                // Try to fetch pod status for diagnostics
+                val status = k8s.pods().inNamespace(namespace).withName(podName).get()?.status
+                val phase = status?.phase ?: "unknown"
+                val containerStatus = status?.containerStatuses?.firstOrNull()
+                val reason = containerStatus?.state?.waiting?.reason ?: containerStatus?.state?.terminated?.reason ?: "unknown"
+                val message = containerStatus?.state?.waiting?.message ?: containerStatus?.state?.terminated?.message ?: ""
+                throw RuntimeException(
+                    "K8s pod '$podName' failed to start within ${config.timeoutSeconds}s. " +
+                    "Phase: $phase, Reason: $reason${if (message.isNotBlank()) ", Message: $message" else ""}. " +
+                    "Command: $command"
+                )
+            }
+        } catch (e: Exception) {
+            // Do not leak the pod/service (or the name mapping) when start fails.
+            podNames.remove(instanceId)
+            try {
+                k8s.pods().inNamespace(namespace).withName(podName).withGracePeriod(0).delete()
+            } catch (_: Exception) {
+                // ignored
+            }
+            try {
+                k8s.services().inNamespace(namespace).withName(podName).delete()
+            } catch (_: Exception) {
+                // ignored
+            }
+            throw e
         }
 
         log("Started K8s pod '$podName' for instance $instanceId on port $port", LogLevel.SUCCESS)
@@ -555,7 +571,13 @@ class K8sRuntimeProvider(
             awsEnv.add(EnvVarBuilder().withName("AWS_ENDPOINT_URL").withValue(s3Config.endpoint).build())
         }
 
-        return templates.map { template ->
+        return templates.filter { template ->
+            val safe = isSafeTemplateName(template.group) && isSafeTemplateName(template.name)
+            if (!safe) {
+                log("Skipping S3 init for template with unsafe group/name: ${template.group}/${template.name}", LogLevel.WARNING)
+            }
+            safe
+        }.map { template ->
             val s3Key = "${prefix}${template.group}/${template.name}.zip"
             val zipPath = "/tmp/${template.group}-${template.name}.zip"
             val extractDir = "${config.workingDir}/${template.group}/${template.name}"
@@ -592,6 +614,13 @@ class K8sRuntimeProvider(
                 }
                 .build()
         }
+    }
+
+    /**
+     * Group/name end up inside a single-quoted shell script, so only a strict character set is allowed.
+     */
+    private fun isSafeTemplateName(value: String): Boolean {
+        return value != "." && value != ".." && Regex("^[A-Za-z0-9._-]+$").matches(value)
     }
 
     /**

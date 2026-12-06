@@ -24,11 +24,14 @@ object ConfigLoader {
 
         return try {
             val content = path.readText()
-            gson.fromJson(content, UniverseMainConfiguration::class.java)
-                .also { log("Loaded main configuration from $CONFIG_FILE") }
+            val loaded = gson.fromJson(content, UniverseMainConfiguration::class.java)
+                ?: throw IllegalStateException("$CONFIG_FILE is empty")
+            log("Loaded main configuration from $CONFIG_FILE")
+            loaded
         } catch (e: JsonSyntaxException) {
+            // Do not fall back to defaults: that would silently turn a broken worker into a master.
             log("Failed to parse $CONFIG_FILE: ${e.message}", LogLevel.ERROR)
-            UniverseMainConfiguration()
+            throw IllegalStateException("Invalid $CONFIG_FILE, refusing to start with default settings", e)
         }
     }
 

@@ -2,6 +2,7 @@ package gg.scala.universe.command.commands
 
 import com.google.inject.Inject
 import com.google.inject.Singleton
+import gg.scala.universe.api.plugins.ApiKeyCache
 import gg.scala.universe.command.CommandSource
 import gg.scala.universe.console.Ansi
 import gg.scala.universe.console.Ansi.MUTED_GRAY as GRAY
@@ -23,7 +24,8 @@ import java.util.UUID
  */
 @Singleton
 class ApiKeyManagementCommands @Inject constructor(
-    private val database: DatabaseProvider
+    private val database: DatabaseProvider,
+    private val apiKeyCache: ApiKeyCache
 ) {
 
     @Command("key list")
@@ -90,6 +92,7 @@ class ApiKeyManagementCommands @Inject constructor(
         }
 
         database.deleteApiKey(keyId)
+        apiKeyCache.invalidateAll()
         source.sendMessage("${Ansi.GREEN}✓${Ansi.RESET} API key '${Ansi.WHITE}$keyId${Ansi.RESET}' deleted.")
     }
 

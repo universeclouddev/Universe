@@ -31,7 +31,10 @@ class ArtifactHttpClient(
 
     suspend fun download(uri: URI, headers: Map<String, String>, destination: Path) {
         val response = client.sendAsync(request(uri, headers), HttpResponse.BodyHandlers.ofInputStream()).await()
-        requireSuccessful(uri, response.statusCode())
+        if (response.statusCode() !in 200..299) {
+            response.body().close()
+            requireSuccessful(uri, response.statusCode())
+        }
         withContext(Dispatchers.IO) {
             response.body().use { input -> Files.newOutputStream(destination).use(input::copyTo) }
         }

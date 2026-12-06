@@ -31,6 +31,14 @@ class InstanceCountEnforcer @Inject constructor(
     @Volatile
     private var shuttingDown = false
 
+    private companion object {
+        // STOPPED/OFFLINE records older than this are removed from the cluster map
+        const val DEAD_RECORD_RETENTION_MS = 10 * 60 * 1000L
+        // A configuration with more than this many recent failures is not respawned for a while
+        const val MAX_RECENT_FAILURES = 3
+        const val FAILURE_WINDOW_MS = 60_000L
+    }
+
     fun start() {
         if (!configuration.isMasterNode) {
             log("InstanceCountEnforcer disabled on non-master node", LogLevel.INFO)
@@ -62,10 +70,25 @@ class InstanceCountEnforcer @Inject constructor(
         if (shuttingDown) return
         try {
             val configs = clusterStateService.configurations.values
-            val allInstances = clusterStateService.getAllInstances()
+            val now = System.currentTimeMillis()
+            val allInstances = clusterStateService.getAllInstances().toList()
+
+            // Prune dead records so the instance map does not grow forever
+            allInstances
+                .filter { it.state == InstanceState.STOPPED || it.state == InstanceState.OFFLINE }
+                .filter { now - it.lastHeartbeat > DEAD_RECORD_RETENTION_MS }
+                .forEach { clusterStateService.removeInstance(it.id) }
 
             for (config in configs) {
                 if (config.minimumServiceCount <= 0) continue
+
+                // Backoff: do not respawn a configuration that keeps failing or crashing
+                val recentFailures = allInstances.count {
+                    it.configurationName == config.name &&
+                    it.state == InstanceState.OFFLINE &&
+                    now - it.lastHeartbeat <= FAILURE_WINDOW_MS
+                }
+                if (recentFailures > MAX_RECENT_FAILURES) continue
 
                 val activeCount = allInstances.count {
                     it.configurationName == config.name &&

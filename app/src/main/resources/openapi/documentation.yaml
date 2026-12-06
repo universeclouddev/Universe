@@ -44,12 +44,6 @@ paths:
                   status:
                     type: string
                     example: ok
-                  nodeId:
-                    type: string
-                    example: node-1
-                  clusterName:
-                    type: string
-                    example: universe-cluster
                   master:
                     type: boolean
                     example: true

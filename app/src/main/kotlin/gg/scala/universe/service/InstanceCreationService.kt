@@ -34,7 +34,16 @@ class InstanceCreationService @Inject constructor(
      * @return The created [InstanceInfo] if a suitable node was found, null otherwise.
      */
     fun createInstance(configuration: Configuration, instanceId: String? = null): InstanceInfo? {
-        val id = instanceId ?: InstanceIdGenerator.generate()
+        // Static configurations have exactly one instance, identified by the configuration name
+        val id = instanceId ?: if (configuration.static) configuration.name else generateUnusedId()
+
+        if (configuration.static) {
+            val existing = clusterStateService.getInstance(id)
+            if (existing != null && (existing.state == InstanceState.ONLINE || existing.state == InstanceState.CREATING)) {
+                log("Static instance '$id' is already running (state=${existing.state}).", LogLevel.WARNING)
+                return null
+            }
+        }
 
         val wrapperMember = findBestNode(configuration)
         if (wrapperMember == null) {
@@ -64,6 +73,17 @@ class InstanceCreationService @Inject constructor(
         taskDispatcher.dispatchDeploy(instanceInfo, wrapperMember)
 
         return instanceInfo
+    }
+
+    /**
+     * Generates an instance ID that no existing instance record uses (bounded retries).
+     */
+    private fun generateUnusedId(): String {
+        repeat(20) {
+            val candidate = InstanceIdGenerator.generate()
+            if (clusterStateService.getInstance(candidate) == null) return candidate
+        }
+        return InstanceIdGenerator.generate()
     }
 
     /**

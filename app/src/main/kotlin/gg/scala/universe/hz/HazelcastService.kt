@@ -5,6 +5,7 @@ import com.hazelcast.config.Config as HazelcastConfig
 import com.hazelcast.core.Hazelcast
 import com.hazelcast.core.HazelcastInstance
 import gg.scala.universe.config.UniverseMainConfiguration
+import gg.scala.universe.console.LogLevel
 import gg.scala.universe.console.log
 import org.slf4j.LoggerFactory
 
@@ -50,6 +51,18 @@ class HazelcastService {
             network.interfaces.isEnabled = true
             network.interfaces.addInterface(configuration.bindAddress)
             log("Hazelcast binding to ${configuration.bindAddress}, advertising $pubAddress")
+        }
+
+        val loopbackBind = configuration.bindAddress == "localhost" ||
+            configuration.bindAddress == "::1" ||
+            configuration.bindAddress.startsWith("127.")
+        if (configuration.clusterName == "universe-cluster" && !loopbackBind) {
+            log(
+                "Cluster name is the default 'universe-cluster' and Hazelcast is not bound to loopback. " +
+                    "Anyone who can reach port ${configuration.port} can join the cluster and run tasks. " +
+                    "Firewall the port and change clusterName.",
+                LogLevel.WARNING
+            )
         }
 
         // Discovery

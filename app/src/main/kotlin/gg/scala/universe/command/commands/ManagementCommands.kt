@@ -98,14 +98,16 @@ class ManagementCommands @Inject constructor(
     fun nodeInfo(source: CommandSource) {
         val localMember = hazelcastInstance.cluster.localMember
         val nodeId = localMember.nodeName()
-        val resources = clusterStateService.getNodeResources(nodeId)
+        // Resources and instances are keyed by member UUID, not by node name
+        val memberId = localMember.uuid.toString()
+        val resources = clusterStateService.getNodeResources(memberId)
         val maxRam = localMember.getAttribute("maxRamMB")?.toIntOrNull() ?: 0
         val maxCpu = localMember.getAttribute("maxCpu")?.toIntOrNull() ?: 0
 
         source.sendMessage("=== Local Node: $nodeId ===")
         source.sendMessage("  RAM: ${resources.usedRamMB}MB / ${maxRam}MB used")
         source.sendMessage("  CPU: ${resources.usedCpu} / ${maxCpu} units used")
-        source.sendMessage("  Instances: ${clusterStateService.getInstancesByWrapper(nodeId).size}")
+        source.sendMessage("  Instances: ${clusterStateService.getInstancesByWrapper(memberId).size}")
     }
 
     @Command("node resources")
@@ -115,7 +117,7 @@ class ManagementCommands @Inject constructor(
         source.sendMessage(String.format("%-12s %-10s %-10s %-10s %-10s", "Node", "RAM Used", "RAM Max", "CPU Used", "CPU Max"))
         members.forEach { member ->
             val nodeId = member.nodeName()
-            val resources = clusterStateService.getNodeResources(nodeId)
+            val resources = clusterStateService.getNodeResources(member.uuid.toString())
             val maxRam = member.getAttribute("maxRamMB")?.toIntOrNull() ?: 0
             val maxCpu = member.getAttribute("maxCpu")?.toIntOrNull() ?: 0
             source.sendMessage(
@@ -305,6 +307,7 @@ class ManagementCommands @Inject constructor(
             it.uuid.toString() == instance.wrapperNodeId
         } ?: hazelcastInstance.cluster.localMember
         taskDispatcher.dispatchStop(instanceId, member)
+        clusterStateService.updateInstanceState(instanceId, InstanceState.STOPPED)
         source.sendMessage("Stopping instance $instanceId for restart...")
 
         // Wait a moment for stop to process

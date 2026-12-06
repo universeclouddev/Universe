@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ProcessRuntimeProvider : RuntimeProvider {
 
     private val processes = ConcurrentHashMap<String, Process>()
+    private val workingDirs = ConcurrentHashMap<String, Path>()
 
     override fun start(
         instanceId: String,
@@ -51,6 +52,7 @@ class ProcessRuntimeProvider : RuntimeProvider {
         val process = processBuilder.start()
 
         processes[instanceId] = process
+        workingDirs[instanceId] = workingDir
 
         // Attempt cgroup v2 enforcement
         val cgroupPath = CgroupResourceEnforcer.createCgroup(instanceId, ramMB, cpu)
@@ -63,6 +65,7 @@ class ProcessRuntimeProvider : RuntimeProvider {
     }
 
     override fun stop(instanceId: String) {
+        workingDirs.remove(instanceId)
         val process = processes.remove(instanceId) ?: return
         process.destroy()
         CgroupResourceEnforcer.cleanupCgroup(instanceId)
@@ -73,11 +76,11 @@ class ProcessRuntimeProvider : RuntimeProvider {
         val process = processes[instanceId]
             ?: return log("No process found for instance $instanceId", LogLevel.WARNING)
 
-        process.outputStream.bufferedWriter().use {
-            it.write(command)
-            it.newLine()
-            it.flush()
-        }
+        // Do not close the writer: that would close the process stdin for later commands.
+        val writer = process.outputStream.bufferedWriter()
+        writer.write(command)
+        writer.newLine()
+        writer.flush()
         log("Executed command on instance $instanceId: $command")
     }
 
@@ -91,10 +94,7 @@ class ProcessRuntimeProvider : RuntimeProvider {
     }
 
     override fun getLogs(instanceId: String, lines: Int): List<String> {
-        val process = processes[instanceId] ?: return emptyList()
-        val workingDir = process.info().commandLine()
-            .map { java.nio.file.Paths.get(it).parent }
-            .orElse(null) ?: return emptyList()
+        val workingDir = workingDirs[instanceId] ?: return emptyList()
         val stdout = workingDir.resolve("stdout.log")
         val stderr = workingDir.resolve("stderr.log")
         return when {

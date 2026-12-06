@@ -60,7 +60,20 @@ class ArtifactSourceResolver(
         val downloadUrl = asset.string("browser_download_url")
             ?: throw IllegalStateException("Forgejo source '${source.id}' returned an asset without a download URL")
 
-        return ArtifactRequest(source.id, URI.create(downloadUrl), headers, source.targetPath)
+        // Never send the token to a different origin (scheme, host, port) than the configured server.
+        val downloadUri = URI.create(downloadUrl)
+        val serverUri = URI.create(source.serverUrl)
+        val sameOrigin = downloadUri.host != null &&
+            downloadUri.host.equals(serverUri.host, ignoreCase = true) &&
+            downloadUri.scheme.equals(serverUri.scheme, ignoreCase = true) &&
+            effectivePort(downloadUri) == effectivePort(serverUri)
+        return ArtifactRequest(source.id, downloadUri, if (sameOrigin) headers else emptyMap(), source.targetPath)
+    }
+
+    private fun effectivePort(uri: URI): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        else -> 80
     }
 
     fun resolve(source: ArtifactoryArtifactSource): ArtifactRequest {

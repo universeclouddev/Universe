@@ -54,7 +54,8 @@ class DiscordCommands(
                     .setColor(Color(extension.getConfig()?.embedColor ?: 5814783))
                     .setTimestamp(Instant.now())
 
-                instances.forEach { instance ->
+                // Discord allows at most 25 fields per embed
+                instances.take(25).forEach { instance ->
                     val state = instance.state.name
                     embed.addField(
                         instance.configurationName,
@@ -89,7 +90,7 @@ class DiscordCommands(
                     .setColor(Color(extension.getConfig()?.embedColor ?: 5814783))
                     .setTimestamp(Instant.now())
 
-                configs.forEach { config ->
+                configs.take(25).forEach { config ->
                     embed.addField(
                         config.name,
                         "**Runtime:** ${config.runtime}\n**RAM:** ${config.ramMB}MB\n**CPU:** ${config.cpu}%",
@@ -149,7 +150,7 @@ class DiscordCommands(
         interaction.replyCallback()?.deferReply()?.queue { hook ->
             extension.getScheduler()?.execute {
                 hook.sendMessageEmbeds(
-                    createInfoEmbed("Start Requested", "Instance start requested for configuration `$configuration`. Check the master console for status.")
+                    createErrorEmbed("Not Supported", "Starting instances from Discord is not supported yet. Nothing was started for `$configuration`.")
                 ).queue()
             }
         }
@@ -166,7 +167,7 @@ class DiscordCommands(
         interaction.replyCallback()?.deferReply()?.queue { hook ->
             extension.getScheduler()?.execute {
                 hook.sendMessageEmbeds(
-                    createInfoEmbed("Stop Requested", "Instance stop requested for `$instanceId`. Check the master console for status.")
+                    createErrorEmbed("Not Supported", "Stopping instances from Discord is not supported yet. `$instanceId` was not stopped.")
                 ).queue()
             }
         }
@@ -184,7 +185,7 @@ class DiscordCommands(
         interaction.replyCallback()?.deferReply()?.queue { hook ->
             extension.getScheduler()?.execute {
                 hook.sendMessageEmbeds(
-                    createInfoEmbed("Command Executed", "Command `$command` sent to instance `$instanceId`.")
+                    createErrorEmbed("Not Supported", "Executing commands from Discord is not supported yet. Nothing was sent to `$instanceId`.")
                 ).queue()
             }
         }
@@ -194,6 +195,17 @@ class DiscordCommands(
 
     private fun hasRole(interaction: JDAInteraction): Boolean {
         val config = extension.getConfig() ?: return true
+
+        // Only answer in the configured guild, when one is set
+        val guildId = interaction.interactionEvent()?.guild?.id
+        if (config.guildId.isNotBlank() && guildId != config.guildId) {
+            interaction.replyCallback()
+                ?.replyEmbeds(createErrorEmbed("Access Denied", "This bot is not available in this server."))
+                ?.setEphemeral(true)
+                ?.queue()
+            return false
+        }
+
         if (config.allowedRoleIds.isEmpty()) return true
 
         val member = interaction.interactionEvent()?.member

@@ -228,12 +228,13 @@ class S3TemplateStorage @Inject constructor() : TemplateStorageProvider {
      * Guards against zip-slip path traversal attacks.
      */
     private fun unzipDirectory(zipBytes: ByteArray, target: Path) {
+        val safeTarget = target.toAbsolutePath().normalize()
         ByteArrayInputStream(zipBytes).use { bais ->
             ZipInputStream(bais).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
-                    val entryPath = target.resolve(entry.name).normalize()
-                    if (!entryPath.startsWith(target)) {
+                    val entryPath = safeTarget.resolve(entry.name).normalize()
+                    if (!entryPath.startsWith(safeTarget)) {
                         log("Skipping zip entry with path traversal: ${entry.name}", LogLevel.WARNING)
                         entry = zis.nextEntry
                         continue
@@ -258,12 +259,13 @@ class S3TemplateStorage @Inject constructor() : TemplateStorageProvider {
      * Guards against zip-slip path traversal attacks.
      */
     private fun unzipToTarget(zipBytes: ByteArray, targetDir: Path, overwrite: Boolean) {
+        val safeTargetDir = targetDir.toAbsolutePath().normalize()
         ByteArrayInputStream(zipBytes).use { bais ->
             ZipInputStream(bais).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
-                    val entryPath = targetDir.resolve(entry.name).normalize()
-                    if (!entryPath.startsWith(targetDir)) {
+                    val entryPath = safeTargetDir.resolve(entry.name).normalize()
+                    if (!entryPath.startsWith(safeTargetDir)) {
                         log("Skipping zip entry with path traversal: ${entry.name}", LogLevel.WARNING)
                         entry = zis.nextEntry
                         continue

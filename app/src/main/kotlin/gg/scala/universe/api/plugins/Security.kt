@@ -24,15 +24,21 @@ class ApiKeyCache @Inject constructor(private val database: DatabaseProvider) {
 
     private val cache = ConcurrentHashMap<String, CachedEntry>()
     private val ttlMs = 15_000L // 15 seconds
+    private val MAX_TOKEN_LENGTH = 256
 
     fun getByToken(token: String): ApiKey? {
+        if (token.length > MAX_TOKEN_LENGTH) return null
+
         val cached = cache[token]
         if (cached != null && System.currentTimeMillis() - cached.timestamp < ttlMs) {
             return cached.key
         }
 
         val key = database.getApiKeyByToken(token)
-        cache[token] = CachedEntry(key, System.currentTimeMillis())
+        // Only cache hits so random invalid tokens cannot grow the map.
+        if (key != null) {
+            cache[token] = CachedEntry(key, System.currentTimeMillis())
+        }
         return key
     }
 
