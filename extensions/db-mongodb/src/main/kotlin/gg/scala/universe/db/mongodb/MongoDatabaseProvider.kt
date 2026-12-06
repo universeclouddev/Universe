@@ -112,7 +112,7 @@ class MongoDatabaseProvider(
         return ApiKey(
             keyId = getString("key_id"),
             token = getString("token"),
-            permission = ApiPermission.valueOf(getString("permission"))
+            permission = ApiPermission.fromStorage(getString("permission"))
         )
     }
 }

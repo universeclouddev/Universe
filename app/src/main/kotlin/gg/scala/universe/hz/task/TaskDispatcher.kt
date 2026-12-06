@@ -55,7 +55,7 @@ class TaskDispatcher @Inject constructor(
     private fun submit(task: Any, targetMember: Member) {
         val payload = Serializers.GSON.toJson(task)
         executorService.submitToMember(
-            UniverseCallableTask(payload),
+            UniverseCallableTask.signed(payload),
             targetMember
         )
     }

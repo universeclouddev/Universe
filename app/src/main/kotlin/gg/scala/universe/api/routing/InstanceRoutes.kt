@@ -44,13 +44,16 @@ fun Application.configureInstanceRoutes(
 ) {
     routing {
         route("/api/instances") {
-            // Protected: list all and create
-            authenticate("protected") {
+            // Read-only instance endpoints
+            authenticate("read") {
                 get {
                     val instances = clusterStateService.getActiveInstances()
                     call.respond(HttpStatusCode.OK, instances)
                 }
+            }
 
+            // Instance creation
+            authenticate("write") {
                 post {
                     val request = call.receive<CreateInstanceRequest>()
                     val configuration = clusterStateService.getConfiguration(request.configurationName)
@@ -66,8 +69,8 @@ fun Application.configureInstanceRoutes(
                 }
             }
 
-            // All instance endpoints require ALL permission
-            authenticate("protected") {
+            // Read-only instance endpoints
+            authenticate("read") {
                 get("/{id}") {
                     val id = call.parameters["id"]
                         ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing instance ID"))
@@ -142,7 +145,10 @@ fun Application.configureInstanceRoutes(
                         // Client disconnected
                     }
                 }
+            }
 
+            // Admin-only instance endpoints
+            authenticate("admin") {
                 put("/{id}/state") {
                     val id = call.parameters["id"]
                         ?: return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing instance ID"))
@@ -165,7 +171,10 @@ fun Application.configureInstanceRoutes(
 
                     call.respond(HttpStatusCode.OK, updated)
                 }
+            }
 
+            // Instance mutations (delete, lifecycle)
+            authenticate("write") {
                 delete("/{id}") {
                     val id = call.parameters["id"]
                         ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing instance ID"))
@@ -224,7 +233,10 @@ fun Application.configureInstanceRoutes(
                         }
                     }
                 }
+            }
 
+            // Admin-only instance endpoints
+            authenticate("admin") {
                 post("/{id}/execute") {
                     val id = call.parameters["id"]
                         ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Missing instance ID"))

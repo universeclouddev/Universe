@@ -116,7 +116,7 @@ class PostgresDatabaseProvider(
         return ApiKey(
             keyId = get(DSL.name("key_id"), String::class.java),
             token = get(DSL.name("token"), String::class.java),
-            permission = ApiPermission.valueOf(get(DSL.name("permission"), String::class.java))
+            permission = ApiPermission.fromStorage(get(DSL.name("permission"), String::class.java))
         )
     }
 }

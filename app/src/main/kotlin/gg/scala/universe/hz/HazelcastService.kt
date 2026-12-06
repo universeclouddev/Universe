@@ -17,11 +17,49 @@ class HazelcastService {
     lateinit var hzInstance: HazelcastInstance
 
     fun start() {
+        // Loopback binds do not need task authentication; anything else fails closed
+        // unless a shared secret is configured or the operator explicitly opts out.
+        val loopbackBind = configuration.bindAddress == "localhost" ||
+            configuration.bindAddress == "::1" ||
+            configuration.bindAddress.startsWith("127.")
+
+        if (!loopbackBind && configuration.clusterSecret.isBlank()) {
+            if (!configuration.allowInsecureCluster) {
+                throw IllegalStateException(
+                    "Refusing to start Hazelcast: bindAddress '${configuration.bindAddress}' is not loopback " +
+                        "and clusterSecret is empty. Set clusterSecret to the same shared secret on every node, " +
+                        "or set allowInsecureCluster=true to accept unauthenticated cluster tasks."
+                )
+            }
+
+            log(
+                "clusterSecret is not set and allowInsecureCluster=true. Any host that can reach port " +
+                    "${configuration.port} can join the cluster and submit tasks. Set clusterSecret on every node.",
+                LogLevel.WARNING
+            )
+        }
+
         // Force Hazelcast to use SLF4J so it respects our Logback level controls
 
         val hzConfig = HazelcastConfig()
         hzConfig.clusterName = configuration.clusterName
         hzConfig.jetConfig.isEnabled = true
+
+        // Reject known Java deserialization gadget classes. Hazelcast's default
+        // blacklist stays enabled (no whitelist, no defaultsDisabled).
+        val serializationConfig = hzConfig.serializationConfig
+        serializationConfig.setAllowUnsafe(false)
+        serializationConfig.javaSerializationFilterConfig.blacklist.apply {
+            addPackages(
+                "org.apache.commons.collections.functors",
+                "org.apache.commons.collections4.functors"
+            )
+            addClasses(
+                "com.sun.org.apache.xalan.internal.xsltc.trax.TemplatesImpl",
+                "javax.management.BadAttributeValueExpException",
+                "java.rmi.server.UnicastRemoteObject"
+            )
+        }
 
         // set hazelcast logging to slf4j to respect our logback configuration
         System.setProperty("hazelcast.logging.type", "slf4j")
@@ -53,9 +91,6 @@ class HazelcastService {
             log("Hazelcast binding to ${configuration.bindAddress}, advertising $pubAddress")
         }
 
-        val loopbackBind = configuration.bindAddress == "localhost" ||
-            configuration.bindAddress == "::1" ||
-            configuration.bindAddress.startsWith("127.")
         if (configuration.clusterName == "universe-cluster" && !loopbackBind) {
             log(
                 "Cluster name is the default 'universe-cluster' and Hazelcast is not bound to loopback. " +
